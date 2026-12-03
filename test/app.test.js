@@ -10,6 +10,14 @@ test("GET /health reports a healthy service", async () => {
   assert.equal(response.body.status, "ok");
   assert.equal(response.body.service, "release-beacon");
   assert.equal(typeof response.body.uptimeSeconds, "number");
+  assert.match(response.headers["x-request-id"], /^[0-9a-f-]{36}$/);
+});
+
+test("the homepage serves the website", async () => {
+  const response = await request(createApp()).get("/");
+  assert.equal(response.status, 200);
+  assert.match(response.headers["content-type"], /text\/html/);
+  assert.match(response.text, /Release Beacon/);
 });
 
 test("GET /api/info exposes safe release metadata", async () => {

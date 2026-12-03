@@ -3,4 +3,15 @@ node_modules/
 .DS_Store
 npm-debug.log*
 coverage/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+crash.log
 

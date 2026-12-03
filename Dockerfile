@@ -4,7 +4,7 @@
 # ==========================================
 # Stage 1: Install dependencies and run tests
 # ==========================================
-FROM --platform=linux/amd64 node:22-alpine AS test
+FROM node:22-alpine AS test
 
 WORKDIR /app
 
@@ -19,13 +19,13 @@ COPY public/ ./public/
 COPY test/ ./test/
 
 # Run required tests
-RUN npm test
+RUN npm test && touch /app/.tests-passed
 
 
 # ==========================================
 # Stage 2: Install production dependencies
 # ==========================================
-FROM --platform=linux/amd64 node:22-alpine AS production-deps
+FROM node:22-alpine AS production-deps
 
 WORKDIR /app
 
@@ -39,7 +39,7 @@ RUN npm ci --omit=dev \
 # ==========================================
 # Stage 3: Production runtime
 # ==========================================
-FROM --platform=linux/amd64 node:22-alpine AS production
+FROM node:22-alpine AS production
 
 # Application environment
 ENV NODE_ENV=production \
@@ -47,6 +47,9 @@ ENV NODE_ENV=production \
     PORT=3000
 
 WORKDIR /app
+
+# Make passing tests a dependency of the final image, including under BuildKit.
+COPY --from=test /app/.tests-passed ./.tests-passed
 
 # Copy production dependencies
 COPY --from=production-deps \
@@ -75,5 +78,5 @@ HEALTHCHECK --interval=30s \
     CMD node -e "require('http').get('http://127.0.0.1:3000/health', r => { let body=''; r.on('data', c => body += c); r.on('end', () => { try { const data = JSON.parse(body); process.exit(r.statusCode === 200 && data.status === 'ok' ? 0 : 1); } catch { process.exit(1); } }); }).on('error', () => process.exit(1))"
 
 # Required application start command
-CMD ["npm", "start"]
+CMD ["node", "src/server.js"]
 
