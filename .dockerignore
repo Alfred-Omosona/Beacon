@@ -139,4 +139,6 @@ CONTRIBUTING.md
 !package-lock.json
 !src/
 !src/**
+!test/
+!test/**
 

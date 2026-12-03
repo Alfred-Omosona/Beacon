@@ -1,6 +1,7 @@
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const publicDirectory = path.join(currentDirectory, "..", "public");
@@ -8,6 +9,19 @@ const publicDirectory = path.join(currentDirectory, "..", "public");
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
+  app.use((request, response, next) => {
+    const started = performance.now();
+    const requestId = randomUUID();
+    response.setHeader("X-Request-ID", requestId);
+    response.on("finish", () => {
+      console.log(JSON.stringify({
+        level: "info", message: "request completed", requestId,
+        method: request.method, status: response.statusCode,
+        durationMs: Math.round(performance.now() - started),
+      }));
+    });
+    next();
+  });
   app.use(express.json({ limit: "16kb" }));
 
   app.get("/health", (_request, response) => {

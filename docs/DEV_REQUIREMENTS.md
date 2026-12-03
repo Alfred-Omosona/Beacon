@@ -1,74 +1,57 @@
-# Developer requirements and application contract
+# Developer contract: Release Beacon 1.0
 
-This document describes what the application needs from the delivery platform. Treat every filename, port, command, and environment variable as an exact requirement.
+## Build and runtime
 
-## Runtime
+| Item | Contract |
+|---|---|
+| Runtime | Node.js 22.x; evaluate an LTS upgrade before April 2027 |
+| Install | npm ci using committed package-lock.json |
+| Test | npm test |
+| Build | No application compilation; container packaging only |
+| Start | npm start, or equivalent direct node src/server.js |
+| Listen | 0.0.0.0:3000 by default |
+| Baseline platform | Linux amd64; other architectures need separate verification |
+| Files | package.json, package-lock.json, src/, public/; test/ for testing |
+| Dependencies | Express; no external APIs or database |
+| Storage | Stateless; no required writable filesystem or persistent volume |
+| Secrets | None required by the application |
 
-- Runtime: Node.js `22.x`
-- Package manager: npm
-- Dependency install command: `npm ci`
-- Test command: `npm test`
-- Start command: `npm start`
-- Application port: `3000`
-- Bind address: `0.0.0.0`
-- CPU architecture: `linux/amd64`
+## Configuration
 
-## Required files supplied by Development
+| Variable | Default | Deployment setting |
+|---|---|---|
+| PORT | 3000 | Valid integer 1-65535 |
+| APP_ENV | local | staging or production |
+| RELEASE_SHA | dev | Exact Git source commit used to build the image |
+| NODE_ENV | unset locally | production in supplied image |
 
-- `package.json`
-- `package-lock.json`
-- `src/app.js`
-- `src/server.js`
-- `public/`
-- `test/app.test.js`
-
-Do not rename these files or substitute a different start command without a developer-approved code change.
+The process reads environment variables, not .env files automatically. .env.example documents configuration; supply it through your shell/container/deployment. Never display secrets in release metadata.
 
 ## HTTP contract
 
-| Method | Path | Expected response | Purpose |
-|---|---|---|---|
-| GET | `/` | `200 text/html` | Human-visible deployment page |
-| GET | `/health` | `200 application/json` | Container and deployment health check |
-| GET | `/api/info` | `200 application/json` | Safe environment and release metadata |
-| GET | unknown path | `404 application/json` | Predictable not-found response |
+| Method/path | Expected result |
+|---|---|
+| GET / | 200 HTML, human-visible release page |
+| GET /health | 200 JSON: status=ok, service=release-beacon, uptimeSeconds |
+| GET /api/info | 200 JSON: service, environment, release, nodeVersion |
+| GET unknown path | 404 JSON: error=not_found and path |
 
-The `/health` response includes `status: "ok"`. Monitoring and deployment verification may rely on this exact value.
+Responses include generated X-Request-ID values for correlating access logs. JSON logs go to stdout, errors to stderr. Request completion logs include method, status, durationMs and requestId; they omit request bodies, headers and query values.
 
-## Environment variables
+With no downstream dependencies, /health can serve both liveness and readiness. Revisit this if dependencies are added. Docker HEALTHCHECK alone does not restart unhealthy containers; Kubernetes ignores Dockerfile health checks and requires explicit probes.
 
-| Name | Production value | Sensitive? |
-|---|---|---:|
-| `PORT` | `3000` | No |
-| `APP_ENV` | `production` | No |
-| `RELEASE_SHA` | Exact deployed Git commit SHA | No |
+## Operations contract
 
-The application requires no secrets. Registry credentials and SSH keys belong to the deployment system, not to application configuration.
+- SIGTERM/SIGINT stop new connections and drain in-flight requests. A 10-second deadline forces exit on a stuck drain. Set platform termination grace to at least 15 seconds.
+- Run non-root. Read-only filesystem and dropped Linux capabilities should work; verify them.
+- Candidate starting request: 100m CPU / 128Mi memory; candidate limit: 500m / 256Mi. These are unmeasured starting points, not capacity claims.
+- TLS terminates at reverse proxy/load balancer; internal app traffic is HTTP. Final public entry point is HTTPS/443. Expose 80 for redirect/certificate needs, not port 3000.
+- No migrations or application backups for v1. Preserve code, deployment configuration, state and evidence. Terraform state may contain sensitive data.
+- Rollback restores a known-good image digest and matching configuration, then runs all smoke checks. Do not rebuild an old tag and assume it is identical.
+- Retain current and previous known-good images; bound registry storage and log retention.
 
-## Container expectations
+## Known limitations
 
-- The final image must contain production dependencies only.
-- The final process must run as a non-root user.
-- The image must declare port `3000`.
-- The container command must use exec form and start the application with `npm start` or the exact equivalent `node src/server.js`.
-- The running container must receive `SIGTERM` and have time to shut down cleanly.
-- The host must publish port `80` to container port `3000`.
+Public service; no login, authorization, customer data or uptime history. /api/info deliberately exposes runtime version for training; assess removing it in a real public service. Unit tests do not establish performance or security. One EC2 host is not highly available. Review dependency vulnerabilities at release time.
 
-## Operational checks
-
-The deployment is acceptable only when all checks succeed:
-
-```text
-local tests
-local image build
-local container health request
-GitHub Actions test
-GitHub Actions image build and publish
-EC2 container running
-public /health request
-public browser page
-release SHA on page matches deployed commit
-```
-
-If a check fails, preserve logs and investigate before changing multiple things.
-
+For a defect, report source SHA, image digest, environment, expected/actual behavior, timestamp, reproduction and sanitized logs. Developers fix application behavior; platform engineers fix deployment behavior; both investigate ambiguous cases.
